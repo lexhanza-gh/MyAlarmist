@@ -66,13 +66,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMessagingService() {
-        val serviceIntent = Intent(this, MessagingService::class.java)
+        val serviceIntent = Intent(this, AlarmService::class.java)
         ContextCompat.startForegroundService(this, serviceIntent)
         Toast.makeText(this, "Служба запущена", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopMessagingService() {
-        val serviceIntent = Intent(this, MessagingService::class.java)
+        val serviceIntent = Intent(this, AlarmService::class.java)
         stopService(serviceIntent)
         Toast.makeText(this, "Служба остановлена", Toast.LENGTH_SHORT).show()
     }
