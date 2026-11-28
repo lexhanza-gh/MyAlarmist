@@ -25,6 +25,16 @@
         android:usesCleartextTraffic="true" >
         <!-- android:usesCleartextTraffic="true"  =>  Enables ws:// and http:// globally -->
 
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <!-- Именно эта строка добавляет иконку в лаунчер -->
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+              
         <!-- Фоновый сервис -->
         <service
             android:name=".AlarmService"
