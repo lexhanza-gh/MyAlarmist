@@ -50,6 +50,13 @@ class AlarmService : Service() {
 	// Переменная для хранения задачи возврата из режима тишины
 	private var unmuteRunnable: Runnable? = null
 
+    // Автоматическое переподключение к WebSocket
+    private var reconnectRunnable: Runnable? = null
+    private var reconnectAttempt = 0
+    private val RECONNECT_DELAY_MS = 5000L
+    private val MAX_RECONNECT_DELAY_MS = 60000L
+    private var isDestroyed = false
+
     companion object {
 		const val serverUrl = "ws://tryit.linkpc.net:53333"
         const val ACTION_MUTE = "com.kavabanga.alarmapp.ACTION_MUTE"
@@ -120,9 +127,9 @@ class AlarmService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_STATUS_ID)
             .setContentTitle("Служба мониторинга")
             .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off) // Замените на вашу иконку
-            .setOngoing(true) // Запрещает пользователю смахнуть уведомление
-			.setSilent(true) // Гарантирует отсутствие звука и вибрации
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setOngoing(true)
+			.setSilent(true)
 			.setPriority(NotificationCompat.PRIORITY_MIN)			
             .build()
         startForeground(FOREGROUND_NOTIFICATION_ID, notification)
@@ -259,6 +266,7 @@ class AlarmService : Service() {
         // 2. Запускаем Foreground-режим на ТИХОМ канале
         startForegroundServiceNotification("Мониторинг сервера запущен")
         
+        isDestroyed = false
         startWebSocket()
         handler.post(watchdogRunnable) 
     }
@@ -306,10 +314,29 @@ class AlarmService : Service() {
 
     // Закрывает текущее соединение и открывает новое, не перезапуская службу целиком
     private fun restartMessageConnection() {
+        reconnectAttempt = 0
+        reconnectRunnable?.let { handler.removeCallbacks(it) }
+        reconnectRunnable = null
         webSocket?.cancel()
         webSocket = null
         lastPingTime = System.currentTimeMillis()
         startWebSocket()
+    }
+
+    private fun scheduleReconnect() {
+        if (isDestroyed) return
+
+        reconnectRunnable?.let { handler.removeCallbacks(it) }
+
+        val delay = (RECONNECT_DELAY_MS * (1L shl reconnectAttempt.coerceAtMost(4)))
+            .coerceAtMost(MAX_RECONNECT_DELAY_MS)
+        reconnectAttempt++
+
+        reconnectRunnable = Runnable {
+            reconnectRunnable = null
+            if (!isDestroyed) startWebSocket()
+        }
+        handler.postDelayed(reconnectRunnable!!, delay)
     }
 
     private fun startWebSocket() {
@@ -318,10 +345,27 @@ class AlarmService : Service() {
 			Request.Builder().url(serverUrl).build()
 		} catch (e: Exception) {
             Log.e(TAG, "Некорректный URL сервера: $serverUrl", e)
+            scheduleReconnect()
             return
         }
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
+
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                handler.post {
+                    reconnectRunnable?.let { handler.removeCallbacks(it) }
+                    reconnectRunnable = null
+                    reconnectAttempt = 0
+                    lastPingTime = System.currentTimeMillis()
+
+                    stopAlarmSound()
+
+                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    manager.cancel(ALARM_NOTIFICATION_ID)
+                    startForegroundServiceNotification("Мониторинг сервера запущен")
+                    Log.i(TAG, "WebSocket подключен")
+                }
+            }
             
             override fun onMessage(webSocket: WebSocket, text: String) {
                 // Даже если мы приглушены, мы обновляем lastPingTime, чтобы при выходе из тишины не сработал ложный watchdog
@@ -344,14 +388,38 @@ class AlarmService : Service() {
 					}
                 }
             }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
+
+			override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.w(TAG, "WebSocket закрыт: code=$code, reason=$reason")
+                handler.post {
+                    if (!isDestroyed && this@AlarmService.webSocket === webSocket) {
+                        this@AlarmService.webSocket = null
+                        scheduleReconnect()
+                    }
+                }
+            }
+
 			override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.e(TAG, "Ошибка WebSocket: ${t.message}")
+                handler.post {
+                    if (!isDestroyed && this@AlarmService.webSocket === webSocket) {
+                        this@AlarmService.webSocket = null
+                        scheduleReconnect()
+                    }
+                }
             }
 
         })
     }
 
     override fun onDestroy() {
+        isDestroyed = true
+        reconnectRunnable?.let { handler.removeCallbacks(it) }
+        reconnectRunnable = null
         handler.removeCallbacks(watchdogRunnable)
         // Отменяем таймер выхода из режима тишины при завершении службы
         unmuteRunnable?.let { handler.removeCallbacks(it) }
@@ -368,6 +436,3 @@ class AlarmService : Service() {
 ---------------------------------------------------------------------------------------------- */
 
 }
-
-
-
