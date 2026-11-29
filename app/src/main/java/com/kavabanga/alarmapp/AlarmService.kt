@@ -1,22 +1,20 @@
 package com.kavabanga.alarmapp
 
-import android.Manifest
 import android.app.*
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.Context
-import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.AudioAttributes
+import android.net.Uri
 import android.util.Log
 import okhttp3.*
 
@@ -43,6 +41,7 @@ class AlarmService : Service() {
     companion object {
         const val PREFS_NAME = "alarm_app_settings"
         const val PREF_SERVER_URL = "server_url"
+        const val PREF_ALARM_SOUND_URI = "alarm_sound_uri"
         const val DEFAULT_SERVER_URL = "ws://tryit.linkpc.net:53333"
 
         const val ACTION_MUTE = "com.kavabanga.alarmapp.ACTION_MUTE"
@@ -175,6 +174,18 @@ class AlarmService : Service() {
         manager.notify(ALARM_NOTIFICATION_ID, alarmNotification)
     }
 
+    private fun getAlarmSoundUri(): Uri? {
+        val savedUri = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_ALARM_SOUND_URI, null)
+
+        return if (savedUri.isNullOrBlank()) {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        } else {
+            Uri.parse(savedUri)
+        }
+    }
+
     private fun triggerAlarm(message: String) {
         if (isMuted()) return
 
@@ -184,10 +195,13 @@ class AlarmService : Service() {
         if (mediaPlayer?.isPlaying == true) return
         stopAlarmSound()
 
-        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val alarmUri = getAlarmSoundUri()
 
         try {
+            if (alarmUri == null) {
+                throw IllegalStateException("Alarm sound URI is unavailable")
+            }
+
             mediaPlayer = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -213,7 +227,7 @@ class AlarmService : Service() {
                 it.release()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            e.printStackException()
         } finally {
             mediaPlayer = null
         }

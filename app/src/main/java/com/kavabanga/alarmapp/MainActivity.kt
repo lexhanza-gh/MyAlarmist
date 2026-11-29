@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -23,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREFS_NAME = "alarm_app_settings"
         const val PREF_SERVER_URL = "server_url"
+        const val PREF_ALARM_SOUND_URI = "alarm_sound_uri"
         const val DEFAULT_SERVER_URL = "ws://tryit.linkpc.net:53333"
     }
 
@@ -33,6 +35,19 @@ class MainActivity : AppCompatActivity() {
             startMessagingService()
         } else {
             Toast.makeText(this, "Разрешение на уведомления необходимо для работы службы", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val alarmSoundPicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.getParcelableExtra<android.net.Uri>(Settings.EXTRA_RINGTONE_PICKED_URI)
+        if (result.resultCode == RESULT_OK && uri != null) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(PREF_ALARM_SOUND_URI, uri.toString())
+                .apply()
+            Toast.makeText(this, "Звук тревоги сохранён", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -114,7 +129,7 @@ class MainActivity : AppCompatActivity() {
             setText(prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL))
         }
 
-        val saveButton = Button(this).apply {
+        val saveServerButton = Button(this).apply {
             text = "Сохранить адрес сервера"
             setOnClickListener {
                 val serverUrl = serverUrlInput.text.toString().trim()
@@ -129,6 +144,28 @@ class MainActivity : AppCompatActivity() {
 
                 AlarmService.restart(context)
                 Toast.makeText(context, "Адрес сервера сохранён", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val alarmSoundButton = Button(this).apply {
+            text = "Выбрать звук тревоги"
+            setOnClickListener {
+                val currentUri = prefs.getString(PREF_ALARM_SOUND_URI, null)
+                val current = if (currentUri.isNullOrBlank()) {
+                    null
+                } else {
+                    android.net.Uri.parse(currentUri)
+                }
+
+                val pickerIntent = Intent(Settings.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(Settings.EXTRA_RINGTONE_TYPE, Settings.RINGTONE_TYPE_ALARM)
+                    putExtra(Settings.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    putExtra(Settings.EXTRA_RINGTONE_SHOW_SILENT, true)
+                    if (current != null) {
+                        putExtra(Settings.EXTRA_RINGTONE_EXISTING_URI, current)
+                    }
+                }
+                alarmSoundPicker.launch(pickerIntent)
             }
         }
 
@@ -151,7 +188,24 @@ class MainActivity : AppCompatActivity() {
                 topMargin = 16
             })
 
-            addView(saveButton, LinearLayout.LayoutParams(
+            addView(saveServerButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 16
+            })
+
+            addView(TextView(context).apply {
+                text = "Сигнал тревоги"
+                textSize = 18f
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 32
+            })
+
+            addView(alarmSoundButton, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
