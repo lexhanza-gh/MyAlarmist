@@ -5,11 +5,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.tabs.TabLayout
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,26 +31,83 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
-        // Простой программный UI для примера (можете заменить на свой XML layout)
-        val layout = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(50, 50, 50, 50)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
-        val btnStart = Button(this).apply {
+        val tabs = TabLayout(this).apply {
+            addTab(newTab().setText("Управление"))
+            addTab(newTab().setText("Настройки"))
+            addTab(newTab().setText("Логи"))
+        }
+
+        val content = FrameLayout(this)
+        root.addView(tabs, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        root.addView(content, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+        setContentView(root)
+
+        fun showTab(position: Int) {
+            val tabContent = when (position) {
+                0 -> createManagementTab()
+                1 -> createPlaceholderTab("Настройки")
+                else -> createPlaceholderTab("Логи")
+            }
+            content.removeAllViews()
+            content.addView(tabContent)
+        }
+
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                showTab(tab.position)
+            }
+
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+
+        showTab(0)
+    }
+
+    private fun createManagementTab(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(50, 50, 50, 50)
+
+        addView(Button(context).apply {
             text = "Запустить службу"
             setOnClickListener { checkPermissionsAndStart() }
-        }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
-        val btnStop = Button(this).apply {
+        addView(Button(context).apply {
             text = "Остановить службу"
             setOnClickListener { stopMessagingService() }
-        }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = 16
+        })
+    }
 
-        layout.addView(btnStart)
-        layout.addView(btnStop)
-        setContentView(layout)
+    private fun createPlaceholderTab(title: String): View = FrameLayout(this).apply {
+        addView(TextView(context).apply {
+            text = title
+            textSize = 20f
+            gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
     }
 
     private fun checkPermissionsAndStart() {
