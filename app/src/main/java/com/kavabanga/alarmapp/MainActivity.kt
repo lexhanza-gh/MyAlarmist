@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +19,12 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.tabs.TabLayout
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        const val PREFS_NAME = "alarm_app_settings"
+        const val PREF_SERVER_URL = "server_url"
+        const val DEFAULT_SERVER_URL = "ws://tryit.linkpc.net:53333"
+    }
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -57,7 +64,7 @@ class MainActivity : AppCompatActivity() {
         fun showTab(position: Int) {
             val tabContent = when (position) {
                 0 -> createManagementTab()
-                1 -> createPlaceholderTab("Настройки")
+                1 -> createSettingsTab()
                 else -> createPlaceholderTab("Логи")
             }
             content.removeAllViews()
@@ -97,6 +104,60 @@ class MainActivity : AppCompatActivity() {
         ).apply {
             topMargin = 16
         })
+    }
+
+    private fun createSettingsTab(): View {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+
+        val serverUrlInput = EditText(this).apply {
+            hint = "Адрес WebSocket сервера"
+            setText(prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL))
+        }
+
+        val saveButton = Button(this).apply {
+            text = "Сохранить адрес сервера"
+            setOnClickListener {
+                val serverUrl = serverUrlInput.text.toString().trim()
+                if (serverUrl.isEmpty()) {
+                    Toast.makeText(context, "Введите адрес сервера", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+
+                prefs.edit()
+                    .putString(PREF_SERVER_URL, serverUrl)
+                    .apply()
+
+                AlarmService.restart(context)
+                Toast.makeText(context, "Адрес сервера сохранён", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(50, 50, 50, 50)
+
+            addView(TextView(context).apply {
+                text = "WebSocket сервер"
+                textSize = 18f
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+
+            addView(serverUrlInput, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 16
+            })
+
+            addView(saveButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 16
+            })
+        }
     }
 
     private fun createPlaceholderTab(title: String): View = FrameLayout(this).apply {
