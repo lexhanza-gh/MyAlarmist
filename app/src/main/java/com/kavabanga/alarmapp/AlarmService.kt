@@ -49,6 +49,7 @@ class AlarmService : Service() {
     private var snoozeUntil = 0L 
 	// Переменная для хранения задачи возврата из режима тишины
 	private var unmuteRunnable: Runnable? = null
+    private var activeAlarmMessage: String? = null
 
     // Автоматическое переподключение к WebSocket
     private var reconnectRunnable: Runnable? = null
@@ -61,6 +62,7 @@ class AlarmService : Service() {
 		const val serverUrl = "ws://tryit.linkpc.net:53333"
         const val ACTION_MUTE = "com.kavabanga.alarmapp.ACTION_MUTE"
         const val ACTION_STOP_SOUND = "com.kavabanga.alarmapp.ACTION_STOP_SOUND"
+        const val ACTION_UNMUTE = "com.kavabanga.alarmapp.ACTION_UNMUTE"
         // Команда для полной остановки службы мониторинга
         const val ACTION_STOP_SERVICE = "com.kavabanga.alarmapp.ACTION_STOP_SERVICE"
         // Команда для повторного подключения к серверу без перезапуска watchdog
@@ -140,12 +142,33 @@ class AlarmService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // 1. Создаем намерение, которое сработает при клике на кнопку приглушения
-        val muteIntent = Intent(this, AlarmMuteReceiver::class.java)
-        
-        // Флаг IMMUTABLE обязателен в современных версиях Android для безопасности
-        val mutePendingIntent = PendingIntent.getBroadcast(this, 0, muteIntent, 
+        val muteIntent = Intent(this, AlarmService::class.java).apply {
+            action = ACTION_MUTE
+            putExtra(EXTRA_MUTE_DURATION_MS, 5 * 60 * 1000L)
+        }
+        val muteFivePendingIntent = PendingIntent.getService(this, 5, muteIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        ) 
+        )
+
+        val muteFifteenIntent = Intent(this, AlarmService::class.java).apply {
+            action = ACTION_MUTE
+            putExtra(EXTRA_MUTE_DURATION_MS, 15 * 60 * 1000L)
+        }
+        val muteFifteenPendingIntent = PendingIntent.getService(this, 15, muteFifteenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val unmuteIntent = Intent(this, AlarmService::class.java).setAction(ACTION_UNMUTE)
+        val unmutePendingIntent = PendingIntent.getService(this, 16, unmuteIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val activityIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(this, 17, activityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
  
         // 2. Строим само уведомление с кнопкой действия
         val alarmNotification = NotificationCompat.Builder(this, CHANNEL_ALARM_ID)
@@ -154,12 +177,22 @@ class AlarmService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_alert) // Замените на иконку тревоги
             .setPriority(NotificationCompat.PRIORITY_HIGH) // Для Android 7.1 и ниже
             .setAutoCancel(true)// Уведомление исчезнет, если на него нажать
-            // Добавляем кнопку: иконка (опционально), Текст кнопки, само действие
+            .setContentIntent(contentPendingIntent)
+            // Добавляем кнопки приглушения и снятия режима тишины
             .addAction(
-//              android.R.drawable.ic_media_volume_mute, 
                 android.R.drawable.ic_lock_silent_mode_off,
-                "Приглушить на 15 мин", 
-                mutePendingIntent
+                "Приглушить на 5 мин",
+                muteFivePendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_lock_silent_mode_off,
+                "Приглушить на 15 мин",
+                muteFifteenPendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_lock_silent_mode_off,
+                "Отключить глушение",
+                unmutePendingIntent
             )
             .build()
 			
@@ -174,6 +207,7 @@ class AlarmService : Service() {
 			return 
 		}
 
+        activeAlarmMessage = message
 		showAlarmNotification("ВНИМАНИЕ! ТРЕВОГА!",message)
 
 		// 2. Если сирена уже орет — не перезапускаем её заново
@@ -279,6 +313,13 @@ class AlarmService : Service() {
                 val duration = intent.getLongExtra(EXTRA_MUTE_DURATION_MS, 5 * 60 * 1000L)
                 muteAlarm(duration)
             }
+            ACTION_UNMUTE -> {
+                snoozeUntil = 0L
+                unmuteRunnable?.let { handler.removeCallbacks(it) }
+                unmuteRunnable = null
+                startForegroundServiceNotification("Мониторинг сервера запущен")
+                activeAlarmMessage?.let { triggerAlarm(it) }
+            }
             ACTION_STOP_SOUND -> {
                 // Просто выключаем сирену, но не включаем режим тишины на будущее
                 stopAlarmSound()
@@ -359,6 +400,7 @@ class AlarmService : Service() {
                     lastPingTime = System.currentTimeMillis()
 
                     stopAlarmSound()
+                    activeAlarmMessage = null
 
                     val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     manager.cancel(ALARM_NOTIFICATION_ID)
