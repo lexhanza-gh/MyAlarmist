@@ -51,7 +51,7 @@ class AlarmService : Service() {
 	private var unmuteRunnable: Runnable? = null
 
     companion object {
-		const val serverUrl = "wss://tryit.linkpc.net:53333"
+		const val serverUrl = "ws://tryit.linkpc.net:53333"
         const val ACTION_MUTE = "com.kavabanga.alarmapp.ACTION_MUTE"
         const val ACTION_STOP_SOUND = "com.kavabanga.alarmapp.ACTION_STOP_SOUND"
         // Команда для полной остановки службы мониторинга
