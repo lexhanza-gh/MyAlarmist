@@ -127,9 +127,9 @@ class AlarmService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_STATUS_ID)
             .setContentTitle("Служба мониторинга")
             .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setOngoing(true)
-			.setSilent(true)
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off) // Заменить на свою иконку
+            .setOngoing(true) // Запрещает пользователю смахнуть уведомление
+			.setSilent(true)  // Гарантирует отсутствие звука и вибрации
 			.setPriority(NotificationCompat.PRIORITY_MIN)			
             .build()
         startForeground(FOREGROUND_NOTIFICATION_ID, notification)
