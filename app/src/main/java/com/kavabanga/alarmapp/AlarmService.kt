@@ -227,7 +227,7 @@ class AlarmService : Service() {
                 it.release()
             }
         } catch (e: Exception) {
-            e.printStackException()
+            Log.e(TAG, "Ошибка при остановке звука тревоги", e)
         } finally {
             mediaPlayer = null
         }

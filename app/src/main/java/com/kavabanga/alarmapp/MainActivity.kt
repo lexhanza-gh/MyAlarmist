@@ -3,9 +3,9 @@ package com.kavabanga.alarmapp
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -41,7 +41,9 @@ class MainActivity : AppCompatActivity() {
     private val alarmSoundPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uri = result.data?.getParcelableExtra<android.net.Uri>(Settings.EXTRA_RINGTONE_PICKED_URI)
+        val uri = result.data?.getParcelableExtra<android.net.Uri>(
+            RingtoneManager.EXTRA_RINGTONE_PICKED_URI
+        )
         if (result.resultCode == RESULT_OK && uri != null) {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
@@ -157,12 +159,12 @@ class MainActivity : AppCompatActivity() {
                     android.net.Uri.parse(currentUri)
                 }
 
-                val pickerIntent = Intent(Settings.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(Settings.EXTRA_RINGTONE_TYPE, Settings.RINGTONE_TYPE_ALARM)
-                    putExtra(Settings.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    putExtra(Settings.EXTRA_RINGTONE_SHOW_SILENT, true)
+                val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
                     if (current != null) {
-                        putExtra(Settings.EXTRA_RINGTONE_EXISTING_URI, current)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, current)
                     }
                 }
                 alarmSoundPicker.launch(pickerIntent)
