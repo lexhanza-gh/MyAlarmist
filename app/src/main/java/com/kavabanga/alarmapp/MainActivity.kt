@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -19,6 +18,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.tabs.TabLayout
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -51,6 +53,33 @@ class MainActivity : AppCompatActivity() {
                 .putString(PREF_ALARM_SOUND_URI, uri.toString())
                 .apply()
             Toast.makeText(this, "Звук тревоги сохранён", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val logExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+
+        try {
+            val messages = AppLogStore.getMessages(this)
+            val errors = AppLogStore.getErrors(this)
+            val exportText = buildString {
+                appendLine("Сообщения")
+                appendLine("=========")
+                appendLine(messages.ifEmpty { listOf("Записей пока нет") }.joinToString("\n"))
+                appendLine()
+                appendLine("Ошибки")
+                appendLine("=======")
+                appendLine(errors.ifEmpty { listOf("Записей пока нет") }.joinToString("\n"))
+            }
+
+            val output = contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Не удалось открыть файл для записи")
+            output.bufferedWriter(Charsets.UTF_8).use { it.write(exportText) }
+            Toast.makeText(this, "Логи сохранены в файл", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось сохранить логи: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -192,15 +221,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createLogsTab(): View {
+        var showingErrors = false
         val logsText = TextView(this).apply {
             textSize = 14f
             setTextIsSelectable(true)
             setPadding(16, 16, 16, 16)
         }
+        val messagesButton = Button(this).apply { text = "Сообщения" }
+        val errorsButton = Button(this).apply { text = "Ошибки" }
 
         fun refreshLogs() {
-            val logs = AppLogStore.getEntries(this)
+            val logs = if (showingErrors) {
+                AppLogStore.getErrors(this)
+            } else {
+                AppLogStore.getMessages(this)
+            }
             logsText.text = if (logs.isEmpty()) "Записей пока нет" else logs.joinToString("\n\n")
+            messagesButton.isEnabled = showingErrors
+            errorsButton.isEnabled = !showingErrors
+        }
+
+        messagesButton.setOnClickListener {
+            showingErrors = false
+            refreshLogs()
+        }
+        errorsButton.setOnClickListener {
+            showingErrors = true
+            refreshLogs()
+        }
+
+        val categorySelector = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(messagesButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(errorsButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
         val refreshButton = Button(this).apply {
@@ -210,9 +263,20 @@ class MainActivity : AppCompatActivity() {
         val clearButton = Button(this).apply {
             text = "Очистить лог"
             setOnClickListener {
-                AppLogStore.clear(this@MainActivity)
+                if (showingErrors) {
+                    AppLogStore.clearErrors(this@MainActivity)
+                } else {
+                    AppLogStore.clearMessages(this@MainActivity)
+                }
                 refreshLogs()
                 Toast.makeText(context, "Лог очищен", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val exportButton = Button(this).apply {
+            text = "Выгрузить логи в файл"
+            setOnClickListener {
+                val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
+                logExportLauncher.launch("alarm-logs-$timestamp.txt")
             }
         }
 
@@ -228,7 +292,9 @@ class MainActivity : AppCompatActivity() {
         refreshLogs()
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(categorySelector)
             addView(actions)
+            addView(exportButton)
             addView(scrollView, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
