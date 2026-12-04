@@ -1,11 +1,16 @@
 package com.kavabanga.alarmapp
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -29,6 +34,18 @@ class MainActivity : AppCompatActivity() {
         const val PREF_SERVER_URL = "server_url"
         const val PREF_ALARM_SOUND_URI = "alarm_sound_uri"
         const val DEFAULT_SERVER_URL = "ws://tryit.linkpc.net:53333"
+        private const val STATUS_REFRESH_INTERVAL_MS = 2000L
+    }
+
+    private val statusHandler = Handler(Looper.getMainLooper())
+    private var connectionIndicator: View? = null
+    private var connectionStatusText: TextView? = null
+
+    private val statusRefreshRunnable = object : Runnable {
+        override fun run() {
+            refreshConnectionStatus()
+            statusHandler.postDelayed(this, STATUS_REFRESH_INTERVAL_MS)
+        }
     }
 
     private val requestPermissionLauncher = registerForActivityResult(
@@ -130,9 +147,44 @@ class MainActivity : AppCompatActivity() {
         showTab(0)
     }
 
+    override fun onResume() {
+        super.onResume()
+        statusHandler.removeCallbacks(statusRefreshRunnable)
+        statusHandler.post(statusRefreshRunnable)
+    }
+
+    override fun onPause() {
+        statusHandler.removeCallbacks(statusRefreshRunnable)
+        super.onPause()
+    }
+
     private fun createManagementTab(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(50, 50, 50, 50)
+
+        val statusRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        connectionIndicator = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.YELLOW)
+            }
+        }
+        statusRow.addView(connectionIndicator, LinearLayout.LayoutParams(24, 24))
+        connectionStatusText = TextView(context).apply {
+            textSize = 18f
+            setPadding(16, 0, 0, 0)
+        }
+        statusRow.addView(connectionStatusText)
+        addView(statusRow)
+
+        addView(TextView(context).apply {
+            text = "Зелёный — соединение активно\nКрасный — таймаут / потеря связи\nЖёлтый — служба остановлена"
+            textSize = 14f
+            setPadding(40, 12, 0, 24)
+        })
 
         addView(Button(context).apply {
             text = "Запустить службу"
@@ -151,6 +203,50 @@ class MainActivity : AppCompatActivity() {
         ).apply {
             topMargin = 16
         })
+        refreshConnectionStatus()
+    }
+
+    private fun refreshConnectionStatus() {
+        val indicator = connectionIndicator ?: return
+        val statusText = connectionStatusText ?: return
+        val running = isAlarmServiceRunning()
+        val latestConnectionEvent = AppLogStore.getMessages(this).lastOrNull { entry ->
+            entry.contains("Связь потеряна") ||
+                entry.contains("Связь восстановлена") ||
+                entry.contains("WebSocket подключён")
+        }
+        val connectionLost = latestConnectionEvent?.contains("Связь потеряна") == true
+        val color: Int
+        val label: String
+
+        when {
+            !running -> {
+                color = Color.YELLOW
+                label = "Служба остановлена"
+            }
+            connectionLost -> {
+                color = Color.RED
+                label = "Таймаут или потеря связи с сервером"
+            }
+            else -> {
+                color = Color.GREEN
+                label = "Соединение активно"
+            }
+        }
+
+        indicator.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+        statusText.text = label
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isAlarmServiceRunning(): Boolean {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        return activityManager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == AlarmService::class.java.name
+        }
     }
 
     private fun createSettingsTab(): View {
@@ -321,11 +417,13 @@ class MainActivity : AppCompatActivity() {
         val serviceIntent = Intent(this, AlarmService::class.java)
         ContextCompat.startForegroundService(this, serviceIntent)
         Toast.makeText(this, "Служба запущена", Toast.LENGTH_SHORT).show()
+        statusHandler.postDelayed(statusRefreshRunnable, 500)
     }
 
     private fun stopMessagingService() {
         val serviceIntent = Intent(this, AlarmService::class.java)
         stopService(serviceIntent)
         Toast.makeText(this, "Служба остановлена", Toast.LENGTH_SHORT).show()
+        statusHandler.postDelayed(statusRefreshRunnable, 500)
     }
 }
