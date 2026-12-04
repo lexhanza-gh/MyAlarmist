@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             val tabContent = when (position) {
                 0 -> createManagementTab()
                 1 -> createSettingsTab()
-                else -> createPlaceholderTab("Логи")
+                else -> createLogsTab()
             }
             content.removeAllViews()
             content.addView(tabContent)
@@ -153,11 +154,7 @@ class MainActivity : AppCompatActivity() {
             text = "Выбрать звук тревоги"
             setOnClickListener {
                 val currentUri = prefs.getString(PREF_ALARM_SOUND_URI, null)
-                val current = if (currentUri.isNullOrBlank()) {
-                    null
-                } else {
-                    android.net.Uri.parse(currentUri)
-                }
+                val current = if (currentUri.isNullOrBlank()) null else android.net.Uri.parse(currentUri)
 
                 val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                     putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
@@ -178,25 +175,9 @@ class MainActivity : AppCompatActivity() {
             addView(TextView(context).apply {
                 text = "WebSocket сервер"
                 textSize = 18f
-            }, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-
-            addView(serverUrlInput, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 16
             })
-
-            addView(saveServerButton, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 16
-            })
-
+            addView(serverUrlInput)
+            addView(saveServerButton)
             addView(TextView(context).apply {
                 text = "Сигнал тревоги"
                 textSize = 18f
@@ -206,25 +187,54 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 topMargin = 32
             })
-
-            addView(alarmSoundButton, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 16
-            })
+            addView(alarmSoundButton)
         }
     }
 
-    private fun createPlaceholderTab(title: String): View = FrameLayout(this).apply {
-        addView(TextView(context).apply {
-            text = title
-            textSize = 20f
-            gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+    private fun createLogsTab(): View {
+        val logsText = TextView(this).apply {
+            textSize = 14f
+            setTextIsSelectable(true)
+            setPadding(16, 16, 16, 16)
+        }
+
+        fun refreshLogs() {
+            val logs = AppLogStore.getEntries(this)
+            logsText.text = if (logs.isEmpty()) "Записей пока нет" else logs.joinToString("\n\n")
+        }
+
+        val refreshButton = Button(this).apply {
+            text = "Обновить"
+            setOnClickListener { refreshLogs() }
+        }
+        val clearButton = Button(this).apply {
+            text = "Очистить лог"
+            setOnClickListener {
+                AppLogStore.clear(this@MainActivity)
+                refreshLogs()
+                Toast.makeText(context, "Лог очищен", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(refreshButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(clearButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        val scrollView = ScrollView(this).apply {
+            addView(logsText)
+        }
+
+        refreshLogs()
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(actions)
+            addView(scrollView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ))
+        }
     }
 
     private fun checkPermissionsAndStart() {
@@ -233,12 +243,8 @@ class MainActivity : AppCompatActivity() {
                 ContextCompat.checkSelfPermission(
                     this,
                     Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED -> {
-                    startMessagingService()
-                }
-                else -> {
-                    requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+                ) == PackageManager.PERMISSION_GRANTED -> startMessagingService()
+                else -> requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
             startMessagingService()

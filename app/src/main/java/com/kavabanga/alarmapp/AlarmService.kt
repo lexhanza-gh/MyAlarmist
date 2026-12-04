@@ -31,6 +31,7 @@ class AlarmService : Service() {
     private var snoozeUntil = 0L
     private var unmuteRunnable: Runnable? = null
     private var activeAlarmMessage: String? = null
+    private var pingConnectionLost = false
 
     private var reconnectRunnable: Runnable? = null
     private var reconnectAttempt = 0
@@ -154,21 +155,9 @@ class AlarmService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
-            .addAction(
-                android.R.drawable.ic_lock_silent_mode_off,
-                "Приглушить на 5 мин",
-                muteFivePendingIntent
-            )
-            .addAction(
-                android.R.drawable.ic_lock_silent_mode_off,
-                "Приглушить на 15 мин",
-                muteFifteenPendingIntent
-            )
-            .addAction(
-                android.R.drawable.ic_lock_silent_mode_off,
-                "Отключить глушение",
-                unmutePendingIntent
-            )
+            .addAction(android.R.drawable.ic_lock_silent_mode_off, "Приглушить на 5 мин", muteFivePendingIntent)
+            .addAction(android.R.drawable.ic_lock_silent_mode_off, "Приглушить на 15 мин", muteFifteenPendingIntent)
+            .addAction(android.R.drawable.ic_lock_silent_mode_off, "Отключить глушение", unmutePendingIntent)
             .build()
 
         manager.notify(ALARM_NOTIFICATION_ID, alarmNotification)
@@ -196,11 +185,8 @@ class AlarmService : Service() {
         stopAlarmSound()
 
         val alarmUri = getAlarmSoundUri()
-
         try {
-            if (alarmUri == null) {
-                throw IllegalStateException("Alarm sound URI is unavailable")
-            }
+            if (alarmUri == null) throw IllegalStateException("Alarm sound URI is unavailable")
 
             mediaPlayer = MediaPlayer().apply {
                 setAudioAttributes(
@@ -215,7 +201,7 @@ class AlarmService : Service() {
                 start()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Не удалось запустить звук тревоги", e)
             mediaPlayer = null
         }
     }
@@ -241,7 +227,6 @@ class AlarmService : Service() {
         startForegroundServiceNotification("В режиме тишины на $minutes мин.")
 
         unmuteRunnable?.let { handler.removeCallbacks(it) }
-
         unmuteRunnable = Runnable {
             if (System.currentTimeMillis() >= snoozeUntil) {
                 startForegroundServiceNotification("Мониторинг сервера запущен")
@@ -250,9 +235,7 @@ class AlarmService : Service() {
         handler.postDelayed(unmuteRunnable!!, durationMs)
     }
 
-    private fun isMuted(): Boolean {
-        return System.currentTimeMillis() < snoozeUntil
-    }
+    private fun isMuted(): Boolean = System.currentTimeMillis() < snoozeUntil
 
     override fun onCreate() {
         super.onCreate()
@@ -260,6 +243,8 @@ class AlarmService : Service() {
         startForegroundServiceNotification("Мониторинг сервера запущен")
 
         isDestroyed = false
+        lastPingTime = System.currentTimeMillis()
+        pingConnectionLost = false
         startWebSocket()
         handler.post(watchdogRunnable)
     }
@@ -277,23 +262,21 @@ class AlarmService : Service() {
                 startForegroundServiceNotification("Мониторинг сервера запущен")
                 activeAlarmMessage?.let { triggerAlarm(it) }
             }
-            ACTION_STOP_SOUND -> {
-                stopAlarmSound()
-            }
+            ACTION_STOP_SOUND -> stopAlarmSound()
             ACTION_STOP_SERVICE -> {
                 stopSelfResult(startId)
                 return START_NOT_STICKY
             }
-            ACTION_RESTART_SERVICE -> {
-                restartMessageConnection()
-            }
+            ACTION_RESTART_SERVICE -> restartMessageConnection()
         }
         return START_STICKY
     }
 
     private val watchdogRunnable = object : Runnable {
         override fun run() {
-            if (System.currentTimeMillis() - lastPingTime > PING_TIMEOUT) {
+            if (!pingConnectionLost && System.currentTimeMillis() - lastPingTime > PING_TIMEOUT) {
+                pingConnectionLost = true
+                AppLogStore.add(this@AlarmService, "Связь потеряна: не получен PING более 30 секунд")
                 if (!isMuted()) {
                     triggerAlarm("Потеряна связь с сервером!")
                 }
@@ -316,7 +299,6 @@ class AlarmService : Service() {
         if (isDestroyed) return
 
         reconnectRunnable?.let { handler.removeCallbacks(it) }
-
         val delay = (RECONNECT_DELAY_MS * (1L shl reconnectAttempt.coerceAtMost(4)))
             .coerceAtMost(MAX_RECONNECT_DELAY_MS)
         reconnectAttempt++
@@ -330,17 +312,16 @@ class AlarmService : Service() {
 
     private fun startWebSocket() {
         val serverUrl = getServerUrl(this)
-
         val request = try {
             Request.Builder().url(serverUrl).build()
         } catch (e: Exception) {
             Log.e(TAG, "Некорректный URL сервера: $serverUrl", e)
+            AppLogStore.add(this, "Ошибка адреса WebSocket: $serverUrl")
             scheduleReconnect()
             return
         }
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
-
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 handler.post {
                     reconnectRunnable?.let { handler.removeCallbacks(it) }
@@ -348,6 +329,10 @@ class AlarmService : Service() {
                     reconnectAttempt = 0
                     lastPingTime = System.currentTimeMillis()
 
+                    if (pingConnectionLost) {
+                        pingConnectionLost = false
+                        AppLogStore.add(this@AlarmService, "Связь восстановлена: WebSocket подключён")
+                    }
                     stopAlarmSound()
                     activeAlarmMessage = null
 
@@ -355,19 +340,25 @@ class AlarmService : Service() {
                     manager.cancel(ALARM_NOTIFICATION_ID)
                     startForegroundServiceNotification("Мониторинг сервера запущен")
                     Log.i(TAG, "WebSocket подключен")
+                    AppLogStore.add(this@AlarmService, "WebSocket подключён")
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 lastPingTime = System.currentTimeMillis()
                 handler.post {
+                    if (pingConnectionLost) {
+                        pingConnectionLost = false
+                        AppLogStore.add(this@AlarmService, "Связь восстановлена: получено сообщение от сервера")
+                    }
+                    if (text != "PING") {
+                        AppLogStore.add(this@AlarmService, "Получено сообщение: $text")
+                    }
                     when {
-                        text == "PING" -> { }
+                        text == "PING" -> Unit
                         text.startsWith("ALARM:") -> {
                             val reason = text.substringAfter("ALARM:")
-                            if (!isMuted()) {
-                                triggerAlarm("ТРЕВОГА: $reason")
-                            }
+                            if (!isMuted()) triggerAlarm("ТРЕВОГА: $reason")
                         }
                         text.startsWith("TEXT:") -> {
                             val message = text.substringAfter("TEXT:")
@@ -385,6 +376,7 @@ class AlarmService : Service() {
                 Log.w(TAG, "WebSocket закрыт: code=$code, reason=$reason")
                 handler.post {
                     if (!isDestroyed && this@AlarmService.webSocket === webSocket) {
+                        AppLogStore.add(this@AlarmService, "WebSocket закрыт: code=$code, причина=$reason")
                         this@AlarmService.webSocket = null
                         scheduleReconnect()
                     }
@@ -395,6 +387,7 @@ class AlarmService : Service() {
                 Log.e(TAG, "Ошибка WebSocket: ${t.message}")
                 handler.post {
                     if (!isDestroyed && this@AlarmService.webSocket === webSocket) {
+                        AppLogStore.add(this@AlarmService, "Ошибка WebSocket: ${t.message ?: "неизвестная ошибка"}")
                         this@AlarmService.webSocket = null
                         scheduleReconnect()
                     }
