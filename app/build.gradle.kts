@@ -46,8 +46,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.ensarsarajcic.kotlinx:serialization-msgpack:0.6.1")
 
-// Добавлено вручную для использования Jetpack Compose
+// Добавлено вручную для использования Jetpack Compose (невероятно распухает размер дебаг приложения)
 //    // BOM автоматически согласует версии всех библиотек Compose
 //    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
 //    implementation(composeBom)
