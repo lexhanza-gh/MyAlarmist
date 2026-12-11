@@ -132,6 +132,6 @@ jobs:
       run: |
           STATUS="${{ job.status }}"
           TEXT="Сборка завершена (${STATUS}): ${RUN_URL}"
-          curl -s -X POST "https://telegram.org{BOT_TOKEN}/sendMessage" \
+          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
             -d "chat_id=${CHAT_ID}" \
             -d "text=${TEXT}"
